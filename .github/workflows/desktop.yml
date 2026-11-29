@@ -1,6 +1,7 @@
 # cgi97's Mac and Linux desktop builds, run here because a public repo's Actions minutes are free and the private
 # vgscrape/cgi97's ran out. The source is checked out from that repo with the CGI97_SRC secret (a read-only key to it
-# alone). The builds are a paid app: each upload is kept one day, and the release script deletes them once downloaded.
+# alone). The builds are a paid app: each is locked with the CGI97_BOX secret (box.mjs) before upload, kept one day,
+# and deleted once downloaded.
 # Kept in step with vgscrape/cgi97's .github/workflows/desktop.yml.
 name: desktop
 
@@ -26,18 +27,15 @@ jobs:
           repository: vgscrape/cgi97
           ref: ${{ inputs.ref }}
           token: ${{ secrets.CGI97_SRC }}
+      - uses: actions/checkout@v4
+        with:
+          path: builds
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm ci --prefix desktop
       - run: npm ci --prefix tools
       - run: node desktop/pack.mjs mac
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mac
-          path: itch/dist/cgi97-mac-*.dmg
-          retention-days: 1
-      # last, so a failing test still leaves the builds to download
       - name: Install from the dmg, as a buyer does
         run: |
           hdiutil attach itch/dist/cgi97-mac-arm64.dmg -mountpoint /Volumes/cgi97 -nobrowse
@@ -46,6 +44,18 @@ jobs:
           codesign --verify --deep --strict "$RUNNER_TEMP/cgi97.app"
       - name: Test (Apple Silicon)
         run: node desktop/test.mjs "$RUNNER_TEMP/cgi97.app/Contents/MacOS/cgi97" 2>&1 | tee desktop/out/test-mac-arm64.txt
+      # locked, so the public upload is no use to anyone without CGI97_BOX; uploaded even when the test fails
+      - name: Lock the builds
+        if: always()
+        env:
+          CGI97_BOX: ${{ secrets.CGI97_BOX }}
+        run: node builds/box.mjs lock itch/dist/cgi97-mac-*.dmg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac
+          path: itch/dist/cgi97-mac-*.dmg.box
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,6 +77,9 @@ jobs:
           repository: vgscrape/cgi97
           ref: ${{ inputs.ref }}
           token: ${{ secrets.CGI97_SRC }}
+      - uses: actions/checkout@v4
+        with:
+          path: builds
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -75,6 +88,10 @@ jobs:
         with:
           name: mac
           path: dmg
+      - name: Unlock the build
+        env:
+          CGI97_BOX: ${{ secrets.CGI97_BOX }}
+        run: node builds/box.mjs unlock dmg/cgi97-mac-x64.dmg.box
       - run: softwareupdate --install-rosetta --agree-to-license || true
       - name: Install from the dmg, as a buyer does
         run: |
@@ -106,6 +123,9 @@ jobs:
           repository: vgscrape/cgi97
           ref: ${{ inputs.ref }}
           token: ${{ secrets.CGI97_SRC }}
+      - uses: actions/checkout@v4
+        with:
+          path: builds
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -117,13 +137,6 @@ jobs:
       - run: npm ci --prefix desktop
       - run: npm ci --prefix tools
       - run: node desktop/pack.mjs linux
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux
-          path: |
-            itch/dist/cgi97-linux-x64.tar.gz
-            itch/dist/cgi97-linux-x64.AppImage
-          retention-days: 1
       - name: Unpack the tar.gz, as a buyer does
         run: tar -xzf itch/dist/cgi97-linux-x64.tar.gz -C "$RUNNER_TEMP"
       - name: Test (tar.gz)
@@ -138,6 +151,17 @@ jobs:
         run: |
           chmod +x itch/dist/cgi97-linux-x64.AppImage
           xvfb-run -a -s "-screen 0 1920x1080x24" node desktop/test.mjs "$PWD/itch/dist/cgi97-linux-x64.AppImage" 2>&1 | tee desktop/out/test-linux-appimage.txt
+      - name: Lock the builds
+        if: always()
+        env:
+          CGI97_BOX: ${{ secrets.CGI97_BOX }}
+        run: node builds/box.mjs lock itch/dist/cgi97-linux-x64.tar.gz itch/dist/cgi97-linux-x64.AppImage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: itch/dist/cgi97-linux-x64.*.box
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

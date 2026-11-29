@@ -1,0 +1,148 @@
+# cgi97's Mac and Linux desktop builds, run here because a public repo's Actions minutes are free and the private
+# vgscrape/cgi97's ran out. The source is checked out from that repo with the CGI97_SRC secret (a read-only key to it
+# alone). The builds are a paid app: each upload is kept one day, and the release script deletes them once downloaded.
+# Kept in step with vgscrape/cgi97's .github/workflows/desktop.yml.
+name: desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: commit of vgscrape/cgi97 to build
+        required: true
+
+defaults:
+  run:
+    # Named explicitly so Actions adds pipefail: a crash piped through tee otherwise passes.
+    shell: bash
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: vgscrape/cgi97
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.CGI97_SRC }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix desktop
+      - run: npm ci --prefix tools
+      - run: node desktop/pack.mjs mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: itch/dist/cgi97-mac-*.dmg
+          retention-days: 1
+      # last, so a failing test still leaves the builds to download
+      - name: Install from the dmg, as a buyer does
+        run: |
+          hdiutil attach itch/dist/cgi97-mac-arm64.dmg -mountpoint /Volumes/cgi97 -nobrowse
+          cp -R /Volumes/cgi97/cgi97.app "$RUNNER_TEMP/"
+          hdiutil detach /Volumes/cgi97
+          codesign --verify --deep --strict "$RUNNER_TEMP/cgi97.app"
+      - name: Test (Apple Silicon)
+        run: node desktop/test.mjs "$RUNNER_TEMP/cgi97.app/Contents/MacOS/cgi97" 2>&1 | tee desktop/out/test-mac-arm64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-arm64-test
+          path: |
+            desktop/out/test-*.txt
+            desktop/out/test-*.png
+          retention-days: 1
+
+  mac-intel:
+    # The mac job's x64 dmg, tested through Rosetta on an Apple Silicon Mac. GitHub's Intel Macs have no GPU, so the
+    # app cannot draw on them.
+    needs: mac
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: vgscrape/cgi97
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.CGI97_SRC }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dmg
+      - run: softwareupdate --install-rosetta --agree-to-license || true
+      - name: Install from the dmg, as a buyer does
+        run: |
+          hdiutil attach dmg/cgi97-mac-x64.dmg -mountpoint /Volumes/cgi97 -nobrowse
+          cp -R /Volumes/cgi97/cgi97.app "$RUNNER_TEMP/"
+          hdiutil detach /Volumes/cgi97
+          codesign --verify --deep --strict "$RUNNER_TEMP/cgi97.app"
+          mkdir -p desktop/out
+      - name: Test (Intel, through Rosetta)
+        env:
+          CGI97_BOOT_S: 600
+        run: node desktop/test.mjs "$RUNNER_TEMP/cgi97.app/Contents/MacOS/cgi97" 2>&1 | tee desktop/out/test-mac-x64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-x64-test
+          path: |
+            desktop/out/test-*.txt
+            desktop/out/test-*.png
+          retention-days: 1
+
+  linux:
+    # 22.04's glibc (2.35) is the oldest the runners offer, so the app runs on more distributions
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: vgscrape/cgi97
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.CGI97_SRC }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: System libraries
+        # Xvfb for a display; libfuse2 to mount the AppImage, as most desktops have it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libnss3 libgbm1 libasound2 libfuse2
+      - run: npm ci --prefix desktop
+      - run: npm ci --prefix tools
+      - run: node desktop/pack.mjs linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            itch/dist/cgi97-linux-x64.tar.gz
+            itch/dist/cgi97-linux-x64.AppImage
+          retention-days: 1
+      - name: Unpack the tar.gz, as a buyer does
+        run: tar -xzf itch/dist/cgi97-linux-x64.tar.gz -C "$RUNNER_TEMP"
+      - name: Test (tar.gz)
+        # the runner has no GPU: Chromium's software renderer
+        env:
+          CGI97_ARGS: --use-angle=swiftshader --enable-unsafe-swiftshader
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" node desktop/test.mjs "$RUNNER_TEMP/cgi97-linux-x64/cgi97" 2>&1 | tee desktop/out/test-linux-tar.txt
+      - name: Test (AppImage)
+        if: always()
+        env:
+          CGI97_ARGS: --use-angle=swiftshader --enable-unsafe-swiftshader
+        run: |
+          chmod +x itch/dist/cgi97-linux-x64.AppImage
+          xvfb-run -a -s "-screen 0 1920x1080x24" node desktop/test.mjs "$PWD/itch/dist/cgi97-linux-x64.AppImage" 2>&1 | tee desktop/out/test-linux-appimage.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-test
+          path: |
+            desktop/out/test-*.txt
+            desktop/out/test-*.png
+          retention-days: 1

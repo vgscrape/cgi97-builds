@@ -1,5 +1,5 @@
 # cgi97's Mac and Linux desktop builds, run here because a public repo's Actions minutes are free and the private
-# vgscrape/cgi97's ran out. The source is checked out from that repo with the CGI97_SRC secret (a read-only key to it
+# vgscrape/cgi97's ran out. The source is checked out from that repo with the CGI97_SRC secret (a read-only deploy key to it
 # alone). The builds are a paid app: each is locked with the CGI97_BOX secret (box.mjs) before upload, kept one day,
 # and deleted once downloaded.
 # Kept in step with vgscrape/cgi97's .github/workflows/desktop.yml.
@@ -26,7 +26,7 @@ jobs:
         with:
           repository: vgscrape/cgi97
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.CGI97_SRC }}
+          ssh-key: ${{ secrets.CGI97_SRC }}
       - uses: actions/checkout@v4
         with:
           path: builds
@@ -76,7 +76,7 @@ jobs:
         with:
           repository: vgscrape/cgi97
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.CGI97_SRC }}
+          ssh-key: ${{ secrets.CGI97_SRC }}
       - uses: actions/checkout@v4
         with:
           path: builds
@@ -122,7 +122,7 @@ jobs:
         with:
           repository: vgscrape/cgi97
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.CGI97_SRC }}
+          ssh-key: ${{ secrets.CGI97_SRC }}
       - uses: actions/checkout@v4
         with:
           path: builds

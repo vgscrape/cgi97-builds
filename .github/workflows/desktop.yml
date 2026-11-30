@@ -35,7 +35,7 @@ jobs:
           node-version: 24
       - run: npm ci --prefix desktop
       - run: npm ci --prefix tools
-      - run: node desktop/pack.mjs mac
+      - run: node desktop/pack.mjs mac arm64
       - name: Install from the dmg, as a buyer does
         run: |
           hdiutil attach itch/dist/cgi97-mac-arm64.dmg -mountpoint /Volumes/cgi97 -nobrowse
@@ -49,12 +49,12 @@ jobs:
         if: always()
         env:
           CGI97_BOX: ${{ secrets.CGI97_BOX }}
-        run: node builds/box.mjs lock itch/dist/cgi97-mac-*.dmg
+        run: node builds/box.mjs lock itch/dist/cgi97-mac-arm64.dmg
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mac
-          path: itch/dist/cgi97-mac-*.dmg.box
+          path: itch/dist/cgi97-mac-arm64.dmg.box
           retention-days: 1
       - uses: actions/upload-artifact@v4
         if: always()
@@ -66,11 +66,11 @@ jobs:
           retention-days: 1
 
   mac-intel:
-    # The mac job's x64 dmg, tested through Rosetta on an Apple Silicon Mac. GitHub's Intel Macs have no GPU, so the
-    # app cannot draw on them.
-    needs: mac
+    # The x64 dmg, built here beside the mac job rather than after it, and tested through Rosetta on an Apple Silicon
+    # Mac. GitHub's Intel Macs have no GPU, so the app cannot draw on them. The test is the short one (CGI97_SHORT,
+    # desktop/test.mjs): under Rosetta the full one took 45 minutes and timed out at random.
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,27 +83,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --prefix desktop
       - run: npm ci --prefix tools
-      - uses: actions/download-artifact@v4
-        with:
-          name: mac
-          path: dmg
-      - name: Unlock the build
-        env:
-          CGI97_BOX: ${{ secrets.CGI97_BOX }}
-        run: node builds/box.mjs unlock dmg/cgi97-mac-x64.dmg.box
+      - run: node desktop/pack.mjs mac x64
       - run: softwareupdate --install-rosetta --agree-to-license || true
       - name: Install from the dmg, as a buyer does
         run: |
-          hdiutil attach dmg/cgi97-mac-x64.dmg -mountpoint /Volumes/cgi97 -nobrowse
+          hdiutil attach itch/dist/cgi97-mac-x64.dmg -mountpoint /Volumes/cgi97 -nobrowse
           cp -R /Volumes/cgi97/cgi97.app "$RUNNER_TEMP/"
           hdiutil detach /Volumes/cgi97
           codesign --verify --deep --strict "$RUNNER_TEMP/cgi97.app"
-          mkdir -p desktop/out
       - name: Test (Intel, through Rosetta)
         env:
           CGI97_BOOT_S: 600
+          CGI97_SHORT: 1
         run: node desktop/test.mjs "$RUNNER_TEMP/cgi97.app/Contents/MacOS/cgi97" 2>&1 | tee desktop/out/test-mac-x64.txt
+      - name: Lock the build
+        if: always()
+        env:
+          CGI97_BOX: ${{ secrets.CGI97_BOX }}
+        run: node builds/box.mjs lock itch/dist/cgi97-mac-x64.dmg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-intel
+          path: itch/dist/cgi97-mac-x64.dmg.box
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
